@@ -883,23 +883,28 @@ impl Engine {
                 self.config.peek.position,
             );
         }
-        if let Some(locked) = tracked.locked_geometry {
-            return Some(PlacementPlan {
-                x_percent: locked.x_percent,
-                y_percent: locked.y_percent,
-            });
-        }
-        if self.config.general.remember_geometry
-            && self.config.pip.position_mode == PositionMode::Remember
-        {
-            if let Some(name) = tracked.detector.as_ref() {
-                if let Some(g) = self.persistent.profiles.get(name) {
-                    return Some(PlacementPlan {
-                        x_percent: g.x_percent,
-                        y_percent: g.y_percent,
-                    });
-                }
+        let saved = tracked.locked_geometry.or_else(|| {
+            if self.config.general.remember_geometry
+                && self.config.pip.position_mode == PositionMode::Remember
+            {
+                let name = tracked.detector.as_ref()?;
+                self.persistent.profiles.get(name).copied()
+            } else {
+                None
             }
+        });
+        if let Some(saved) = saved {
+            let plan = PlacementPlan {
+                x_percent: saved.x_percent,
+                y_percent: saved.y_percent,
+            };
+            let target = self
+                .follow_target_for(id)
+                .and_then(|workspace| self.workspaces.get(&workspace))
+                .and_then(|workspace| workspace.output.as_ref())
+                .and_then(|name| self.outputs.get(name))
+                .and_then(|output| output.logical);
+            return Some(target.map_or(plan, |output| plan.fit_to_output(output, size)));
         }
         self.placement_plan(self.follow_target_for(id), size, tracked.placement)
     }
@@ -3081,6 +3086,38 @@ mod tests {
         )));
         let remembered = engine.persistent.profiles["chromium-empty-app-id"];
         assert_eq!((remembered.width, remembered.height), (1131, 636));
+    }
+
+    #[test]
+    fn saved_origin_is_fitted_per_output_without_rewriting_the_lock() {
+        let mut e = engine();
+        e.handle_event(CompositorEvent::WindowOpenedOrChanged(pip(42, 1)));
+        let saved = RememberedGeometry {
+            width: 480,
+            height: 270,
+            x_percent: 72.0,
+            y_percent: 70.0,
+        };
+        let key = "chromium-empty-app-id";
+        e.persistent.profiles.insert(key.into(), saved);
+        let size = (saved.width, saved.height);
+        let original = e.placement_for_tracked(42, size).unwrap();
+        assert_eq!(original.x_percent, 72.0);
+        let small = LogicalOutput {
+            x: -640,
+            y: 0,
+            width: 640,
+            height: 360,
+            scale: 1.5,
+        };
+        e.outputs.get_mut("eDP-1").unwrap().logical = Some(small);
+        let fitted = e.placement_for_tracked(42, size).unwrap();
+        assert_eq!((fitted.x_percent, fitted.y_percent), (25.0, 25.0));
+        e.tracked.get_mut(&42).unwrap().locked_geometry = Some(saved);
+        assert_eq!(e.placement_for_tracked(42, size), Some(fitted));
+        assert_eq!(e.persistent.profiles[key].x_percent, 72.0);
+        e.outputs.get_mut("eDP-1").unwrap().logical = None;
+        assert_eq!(e.placement_for_tracked(42, size), Some(original));
     }
 
     #[test]

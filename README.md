@@ -199,6 +199,8 @@ niripip unpin
 niripip toggle
 ```
 
+On smaller outputs, learned and locked positions are clamped to the space left after subtracting the logical window size. This does not resize oversized windows or overwrite the saved position. If the destination geometry is unknown, the saved percentage is retained.
+
 Manual PiP resize remains authoritative. Presets are shortcuts, not restrictions.
 
 ### Hide / hidden windows
