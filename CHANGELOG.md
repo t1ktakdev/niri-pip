@@ -4,6 +4,9 @@ All notable changes are documented here. The project follows Semantic Versioning
 
 ## [Unreleased]
 
+- Limit corner offsets to the visible remainder when the gap or margins cannot fit.
+- Fit learned and locked origins to a smaller destination without changing the stored profile.
+
 ## [0.3.2] - 2026-09-20
 
 ### Fixed

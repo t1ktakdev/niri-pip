@@ -6,6 +6,23 @@ pub struct PlacementPlan {
     pub y_percent: f64,
 }
 
+impl PlacementPlan {
+    /// Fit a saved origin to a known output without changing the saved profile.
+    pub fn fit_to_output(self, output: LogicalOutput, size: (u32, u32)) -> Self {
+        fn fit(origin: f64, extent: u32, window: u32) -> f64 {
+            if extent == 0 || !origin.is_finite() {
+                return 0.0;
+            }
+            let available = f64::from(extent.saturating_sub(window));
+            origin.clamp(0.0, available / f64::from(extent) * 100.0)
+        }
+        Self {
+            x_percent: fit(self.x_percent, output.width, size.0),
+            y_percent: fit(self.y_percent, output.height, size.1),
+        }
+    }
+}
+
 pub fn corner_placement(
     output: LogicalOutput,
     window_size: (u32, u32),
@@ -18,11 +35,15 @@ pub fn corner_placement(
     let window_w = window_size.0.min(output.width) as f64;
     let window_h = window_size.1.min(output.height) as f64;
 
-    let left = (margins.left + gap) as f64;
-    let right = (margins.right + gap) as f64;
-    let top = (margins.top + gap) as f64;
-    let bottom = (margins.bottom + gap) as f64;
+    let left = f64::from(margins.left) + f64::from(gap);
+    let right = f64::from(margins.right) + f64::from(gap);
+    let top = f64::from(margins.top) + f64::from(gap);
+    let bottom = f64::from(margins.bottom) + f64::from(gap);
 
+    // The origin must account for the window extent, not just the output.
+    // If the requested gap cannot fit, visibility takes precedence.
+    let left = left.min(width - window_w);
+    let top = top.min(height - window_h);
     let right_x = (width - window_w - right).max(left);
     let bottom_y = (height - window_h - bottom).max(top);
     let center_x = ((width - window_w) / 2.0).max(0.0);
